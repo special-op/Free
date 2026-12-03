@@ -1,0 +1,231 @@
+services:
+  - type: web
+    name: stravix
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: frankfurt
+    autoDeploy: true
+    healthCheckPath: /health
+
+    envVars:
+      # ── Required ──────────────────────────────────────────────────────────
+      - key: NODE_ENV
+        value: production
+      # Deriv app_id — a PUBLIC identifier, not a secret, so it lives in
+      # this file. Registered 2026-11-09 as StravixTradingBot. NEVER use
+      # the Deriv demo id 1089 in production; the code refuses it.
+      # It is also the NEW Deriv OAuth client_id (auth.deriv.com).
+      - key: DERIV_APP_ID
+        value: 34UrWOsnMwhL4kutjFE40
+      # Affiliate tracking token — PUBLIC (it is inside the referral link
+      # https://t.deriv.link?t=4U76NP8JUQ4M that users share), so it lives
+      # in this file like the app_id. Sent as `t` on the Deriv sign-up
+      # authorize URL, with utm_medium=affiliate. See settings §35.
+      - key: DERIV_AFFILIATE_TOKEN
+        value: 4U76NP8JUQ4M
+      # Partner attribution for the sign-up URL. utm_campaign is just a
+      # label — the new Partners dashboard has NO campaign field ("More
+      # options" is sharing-only), so it is set here as `stravix` and the
+      # sign-up URL carries utm_campaign=stravix. utm_source is
+      # deliberately NOT declared: no CU number exists in the new
+      # dashboard. Do not invent one; do not use the profile UUID or the
+      # referral code as utm_source. See settings §§35–36.
+      - key: DERIV_UTM_CAMPAIGN
+        value: stravix
+      # Vault / OAuth secrets — REQUIRED in production (the server refuses
+      # to boot without them; see requireVaultSecretsInProduction in
+      # services/core/orchestrator.js). Generate with
+      # openssl rand -hex 32. The values live in Render only, never here.
+      - key: VAULT_KEY
+        sync: false          # set this in Render dashboard → Environment → Secret
+      - key: DERIV_OAUTH_SECRET
+        sync: false          # set this in Render dashboard → Environment → Secret
+      - key: TOKEN_VAULT_KEY
+        sync: false          # set this in Render dashboard → Environment → Secret
+      - key: DASHBOARD_ENABLED
+        value: "true"
+
+      # ── Trading ───────────────────────────────────────────────────────────
+      - key: CONTRACT_DURATION
+        value: "5"
+      - key: CONTRACT_DURATION_UNIT
+        value: t
+      - key: STAKE_MODE
+        value: auto
+      - key: CURRENCY
+        value: USD
+      - key: DEFAULT_STRATEGY
+        value: ema-rsi
+      - key: PAPER_TRADING
+        value: "true"
+
+      # ── Risk ──────────────────────────────────────────────────────────────
+      - key: MAX_TRADES_PER_DAY
+        value: "20"
+      - key: MAX_LOSS_PER_DAY
+        value: "5"
+      - key: MAX_CONSECUTIVE_LOSSES
+        value: "3"
+      - key: COOLDOWN_MS
+        value: "60000"
+      - key: PROFIT_TARGET_DAILY
+        value: "0"
+      - key: MAX_SYMBOL_TRADES_PER_DAY
+        value: "10"
+      - key: MAX_COMMITTED_RISK_PCT
+        value: "20"
+      - key: PROFIT_LOCK_PCT
+        value: "3"
+      - key: PROFIT_LOCK_EXTRA_TRADES
+        value: "3"
+
+      # ── Strategy / Regime ─────────────────────────────────────────────────
+      - key: REGIME_AUTO
+        value: "true"
+      - key: REGIME_ADX_THRESHOLD
+        value: "25"
+      - key: CONSENSUS_FILTER
+        value: "true"
+      - key: CANDLE_GRANULARITY_SEC
+        value: "60"
+      - key: BACKFILL_CANDLES
+        value: "300"
+
+      # ── State / Logging ───────────────────────────────────────────────────
+      - key: STATE_BACKEND
+        value: sqlite
+      - key: LOG_LEVEL
+        value: info
+      # Render's disk is ephemeral: without DATABASE_URL the bot starts from
+      # zero on every deploy (trades AND everything it learned). Set it.
+      - key: DATABASE_URL
+        sync: false
+      - key: TRADE_RETENTION_DAYS
+        value: "400"
+      - key: TIMEZONE
+        value: Africa/Harare
+      - key: HEALTH_ENABLED
+        value: "false"          # Render uses its own health check on PORT; disable internal port-9090 server
+
+      # ── Operator console, plans & AI coach (optional) ─────────────────────
+      # Who can open /admin is a ROLE on the user account (batch 55): the
+      # owner claims the role at first signup and invites up to 2 more
+      # admins in-app. There is no env switch for it.
+      # Plans: labels + expiry only. Enforcement off = a plan never blocks a
+      # trade (a deployment that sells nothing behaves exactly as before).
+      - key: PLAN_ENFORCEMENT
+        value: "false"
+      - key: BILLING_CURRENCY
+        value: USD
+      # AI coach: reads the bot's own measured evidence and PROPOSES bounded
+      # tweaks (max ±25%, five learned parameters, no risk/money/accounts).
+      - key: AI_COACH_ENABLED
+        value: "true"
+      - key: AI_COACH_MODE
+        value: suggest
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+
+      # ── Telegram (optional) ───────────────────────────────────────────────
+      - key: TELEGRAM_ENABLED
+        value: "false"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+
+      # ── Inbound email → support ticket (settings §26) ────────────────────
+      # Shared secret the Cloudflare Email Worker sends as the
+      # X-Inbound-Secret header. Generate with `openssl rand -base64 32`
+      # and set the SAME value as a Worker secret. No value here — set
+      # it in the Render dashboard, never commit it.
+      - key: INBOUND_EMAIL_SECRET
+        sync: false
+
+      # ── Resend fallback for email (settings §24) ────────────────────────
+      # If Brevo fails, the mailer retries once via Resend with the same
+      # From/reply-to/subject/body. Optional until the user creates a
+      # Resend account (free tier) and sets the key. No value here — set
+      # it in the Render dashboard, never commit it.
+      - key: RESEND_API_KEY
+        sync: false
+
+      # ── Phase-1 vars (auth, vault, mail, OAuth, LLM) ───────────────────
+      # Added (audit 2026-11-12, N11): a fresh Blueprint deploy from this
+      # file alone used to silently lose Google OAuth, Brevo email, Redis
+      # and the LLM keys — every Phase-1 var the code reads is declared
+      # here as sync: false, so Render prompts for it at deploy time
+      # instead of starting without it. Values live in the Render
+      # dashboard, never here.
+      # Bootstrap token for claiming the owner account on the first
+      # password signup (shared/auth/service.js:118 fails closed when
+      # unset, so a fresh deploy without it can never create the owner
+      # account). Generate with `openssl rand -hex 32`; set it in the
+      # Render dashboard, never commit the value. Rotate/unset after
+      # the owner account exists.
+      - key: OWNER_BOOTSTRAP_TOKEN
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      # Audit #8 infra L-2: a fresh Blueprint deploy never prompted for
+      # the NewsData key, so the coach silently ran on RSS alone. The key
+      # is sync:false like the other API keys — the operator is prompted.
+      - key: NEWSDATA_API_KEY
+        sync: false
+      # OpenRouter build (2026-11-13): third LLM provider (plain :free)
+      # and the free Exa/Tavily search verify step. All three keys are
+      # sync:false like the other API keys — the operator is prompted.
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: EXA_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+
+      # ── Audit-3 vars (metrics / webhook / proxy) ───────────────────────
+      # Added (fresh audit #3, 2026-11-12, M-1/L-6): vars the code reads
+      # that no manifest declared. Secrets are sync: false — set them in
+      # the Render dashboard, never commit a value.
+      # Webhook gateway (gateways/webhook): disabled unless 'true', and
+      # refuses to start without WEBHOOK_SECRET. Rate limit 60/min default.
+      - key: WEBHOOK_ENABLED
+        value: "false"
+      - key: WEBHOOK_PORT
+        value: "3001"
+      - key: WEBHOOK_RATE_LIMIT
+        value: "60"
+      - key: WEBHOOK_RATE_WINDOW_MS
+        value: "60000"
+      # Health/metrics server port (shared/config: HEALTH_PORT, default 9090).
+      - key: HEALTH_PORT
+        value: "9090"
+      # Multi-user mode is ON unless this is literally 'false' (code
+      # default). Declared here so the mode is explicit, not accidental.
+      - key: MULTI_USER
+        value: "true"
+      # ── Deploy loader ──────────────────────────────────────────────────
+      # The shell downloads the app from this repo's GitHub Release at
+      # container start. RELEASE_TOKEN is a fine-grained GitHub PAT with
+      # contents:read on SAFEME123/StravixTradingBot only — set it in the
+      # dashboard. (The existing RELEASE_TOKEN is scoped to stravix-app
+      # only, so a new one scoped to StravixTradingBot is needed.)
+      # SPECIAL_KEY is the hex key that decrypts start.js at boot — generated
+      # at build time, kept in the build dir (SPECIAL_KEY.txt), never in the
+      # repo. Set it in the dashboard like any other secret.
+      - key: RELEASE_REPO
+        value: SAFEME123/StravixTradingBot
+      - key: RELEASE_TAG
+        value: v1.0.0
+      - key: RELEASE_TOKEN
+        sync: false
+      - key: SPECIAL_KEY
+        sync: false

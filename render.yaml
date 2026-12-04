@@ -224,7 +224,7 @@ services:
       - key: RELEASE_REPO
         value: SAFEME123/StravixTradingBot
       - key: RELEASE_TAG
-        value: v1.0.1
+        value: v1.0.2
       - key: RELEASE_TOKEN
         sync: false
       - key: SPECIAL_KEY
